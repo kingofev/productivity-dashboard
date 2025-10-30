@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Productivity Dashboard</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        .animate-pulse { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // Simple storage implementation for standalone version
+        const storage = {
+            get: (key) => {
+                try {
+                    const value = localStorage.getItem(key);
+                    return value ? { value } : null;
+                } catch {
+                    return null;
+                }
+            },
+            set: (key, value) => {
+                try {
+                    localStorage.setItem(key, value);
+                    return { value };
+                } catch {
+                    return null;
+                }
+            }
+        };
+
+        const ProductivityDashboard = () => {
+            const [currentTime, setCurrentTime] = useState(new Date());
+            const [darkMode, setDarkMode] = useState(false);
+            const [focusMode, setFocusMode] = useState(false);
+            
+            const [timerMode, setTimerMode] = useState('pomodoro');
+            const [timeLeft, setTimeLeft] = useState(25 * 60);
+            const [isRunning, setIsRunning] = useState(false);
+            const [isPaused, setIsPaused] = useState(false);
+            const [currentTask, setCurrentTask] = useState('');
+            const [pomodoroCount, setPomodoroCount] = useState(0);
+            const [isBreak, setIsBreak] = useState(false);
+            
+            const [tasks, setTasks] = useState([]);
+            const [newTask, setNewTask] = useState('');
+            const [newTaskPriority, setNewTaskPriority] = useState('B');
+            const [newTaskEstimate, setNewTaskEstimate] = useState('');
+            const [filterPriority, setFilterPriority] = useState('all');
+            
+            const [timerHistory, setTimerHistory] = useState([]);
+            const [completedTasks, setCompletedTasks] = useState([]);
+            const [showHistory, setShowHistory] = useState(false);
+            const [showTaskHistory, setShowTaskHistory] = useState(false);
+            
+            const [streak, setStreak] = useState(0);
+            const weeklyGoal = 15 * 60 * 60;
+            const [weeklyProgress, setWeeklyProgress] = useState(0);
+
+            const timerRef = useRef(null);
+
+            useEffect(() => {
+                const tasksData = storage.get('tasks');
+                const historyData = storage.get('timer-history');
+                const completedData = storage.get('completed-tasks');
+                const streakData = storage.get('streak');
+                const weeklyData = storage.get('weekly-progress');
+                
+                if (tasksData) setTasks(JSON.parse(tasksData.value));
+                if (historyData) setTimerHistory(JSON.parse(historyData.value));
+                if (completedData) setCompletedTasks(JSON.parse(completedData.value));
+                if (streakData) setStreak(parseInt(streakData.value));
+                if (weeklyData) setWeeklyProgress(parseInt(weeklyData.value));
+            }, []);
+
+            useEffect(() => {
+                storage.set('tasks', JSON.stringify(tasks));
+                storage.set('timer-history', JSON.stringify(timerHistory));
+                storage.set('completed-tasks', JSON.stringify(completedTasks));
+                storage.set('streak', streak.toString());
+                storage.set('weekly-progress', weeklyProgress.toString());
+            }, [tasks, timerHistory, completedTasks, streak, weeklyProgress]);
+
+            useEffect(() => {
+                const timer = setInterval(() => setCurrentTime(new Date()), 1000);
+                return () => clearInterval(timer);
+            }, []);
+
+            useEffect(() => {
+                if (isRunning && !isPaused && timeLeft > 0) {
+                    timerRef.current = setInterval(() => {
+                        setTimeLeft(prev => prev - 1);
+                    }, 1000);
+                } else if (timeLeft === 0 && isRunning) {
+                    handleTimerComplete();
+                }
+                return () => clearInterval(timerRef.current);
+            }, [isRunning, isPaused, timeLeft]);
+
+            const handleTimerComplete = () => {
+                setIsRunning(false);
+                
+                if (timerMode === 'pomodoro') {
+                    if (!isBreak) {
+                        const newCount = pomodoroCount + 1;
+                        setPomodoroCount(newCount);
+                        
+                        const session = {
+                            task: currentTask || 'Pomodoro Session',
+                            duration: 25 * 60,
+                            timestamp: new Date().toISOString(),
+                            type: 'pomodoro'
+                        };
+                        setTimerHistory(prev => [session, ...prev]);
+                        setWeeklyProgress(prev => prev + (25 * 60));
+                        
+                        const today = new Date().toDateString();
+                        const lastSession = timerHistory[0];
+                        if (!lastSession || new Date(lastSession.timestamp).toDateString() !== today) {
+                            setStreak(prev => prev + 1);
+                        }
+                        
+                        setIsBreak(true);
+                        if (newCount % 4 === 0) {
+                            setTimeLeft(15 * 60);
+                            alert('🎉 Great work! Time for a 15-minute break!');
+                        } else {
+                            setTimeLeft(5 * 60);
+                            alert('✅ Pomodoro complete! Take a 5-minute break.');
+                        }
+                    } else {
+                        setIsBreak(false);
+                        setTimeLeft(25 * 60);
+                        alert('Break over! Ready for another Pomodoro?');
+                    }
+                } else {
+                    const session = {
+                        task: currentTask || 'Focus Session',
+                        duration: 30 * 60,
+                        timestamp: new Date().toISOString(),
+                        type: 'custom'
+                    };
+                    setTimerHistory(prev => [session, ...prev]);
+                    setWeeklyProgress(prev => prev + (30 * 60));
+                    alert('⏰ Timer complete! Great work!');
+                    setTimeLeft(30 * 60);
+                }
+            };
+
+            const startTimer = () => {
+                setIsRunning(true);
+                setIsPaused(false);
+            };
+
+            const pauseTimer = () => {
+                setIsPaused(true);
+            };
+
+            const resetTimer = () => {
+                setIsRunning(false);
+                setIsPaused(false);
+                setTimeLeft(timerMode === 'pomodoro' ? 25 * 60 : 30 * 60);
+                setIsBreak(false);
+            };
+
+            const toggleTimerMode = () => {
+                setTimerMode(prev => prev === 'pomodoro' ? 'custom' : 'pomodoro');
+                setIsRunning(false);
+                setIsPaused(false);
+                setIsBreak(false);
+                setTimeLeft(timerMode === 'pomodoro' ? 30 * 60 : 25 * 60);
+            };
+
+            const addTask = () => {
+                if (newTask.trim()) {
+                    const task = {
+                        id: Date.now(),
+                        text: newTask,
+                        priority: newTaskPriority,
+                        completed: false,
+                        createdAt: new Date().toISOString(),
+                        estimate: newTaskEstimate ? parseInt(newTaskEstimate) : null
+                    };
+                    setTasks(prev => [task, ...prev]);
+                    setNewTask('');
+                    setNewTaskEstimate('');
+                }
+            };
+
+            const toggleTask = (id) => {
+                const task = tasks.find(t => t.id === id);
+                if (task && !task.completed) {
+                    const completedTask = {
+                        ...task,
+                        completedAt: new Date().toISOString()
+                    };
+                    setCompletedTasks(prev => [completedTask, ...prev]);
+                }
+                setTasks(prev => prev.map(t => 
+                    t.id === id ? { ...t, completed: !t.completed } : t
+                ));
+            };
+
+            const deleteTask = (id) => {
+                setTasks(prev => prev.filter(t => t.id !== id));
+            };
+
+            const getPriorityColor = (priority) => {
+                switch(priority) {
+                    case 'A': return 'bg-red-500';
+                    case 'B': return 'bg-yellow-500';
+                    case 'C': return 'bg-green-500';
+                    default: return 'bg-gray-500';
+                }
+            };
+
+            const getPriorityLabel = (priority) => {
+                switch(priority) {
+                    case 'A': return 'Urgent & Important';
+                    case 'B': return 'Important';
+                    case 'C': return 'Low Priority';
+                    default: return '';
+                }
+            };
+
+            const formatTime = (seconds) => {
+                const mins = Math.floor(seconds / 60);
+                const secs = seconds % 60;
+                return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+            };
+
+            const formatDuration = (seconds) => {
+                const hours = Math.floor(seconds / 3600);
+                const mins = Math.floor((seconds % 3600) / 60);
+                if (hours > 0) return `${hours}h ${mins}m`;
+                return `${mins}m`;
+            };
+
+            const getTodayStats = () => {
+                const today = new Date().toDateString();
+                const todaySessions = timerHistory.filter(s => 
+                    new Date(s.timestamp).toDateString() === today
+                );
+                const todayTasks = completedTasks.filter(t => 
+                    new Date(t.completedAt).toDateString() === today
+                );
+                const todayTime = todaySessions.reduce((sum, s) => sum + s.duration, 0);
+                
+                return {
+                    sessionsCompleted: todaySessions.length,
+                    tasksCompleted: todayTasks.length,
+                    focusTime: todayTime
+                };
+            };
+
+            const filteredTasks = filterPriority === 'all' 
+                ? tasks 
+                : tasks.filter(t => t.priority === filterPriority);
+
+            const activeTasks = filteredTasks.filter(t => !t.completed);
+            const frogTask = activeTasks.find(t => t.priority === 'A');
+            const todayStats = getTodayStats();
+            const weeklyPercentage = (weeklyProgress / weeklyGoal) * 100;
+
+            return (
+                <div className={`min-h-screen ${darkMode ? 'bg-gray-900 text-white' : 'bg-gradient-to-br from-blue-50 to-purple-50'} p-4 transition-colors duration-300`}>
+                    <div className="max-w-7xl mx-auto">
+                        <div className="flex justify-between items-center mb-6">
+                            <h1 className="text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">
+                                Productivity Dashboard
+                            </h1>
+                            <div className="flex gap-2">
+                                <button
+                                    onClick={() => setFocusMode(!focusMode)}
+                                    className={`p-2 rounded-lg ${darkMode ? 'bg-gray-800' : 'bg-white'} shadow-md hover:shadow-lg transition-all`}
+                                >
+                                    🎯
+                                </button>
+                                <button
+                                    onClick={() => setDarkMode(!darkMode)}
+                                    className={`p-2 rounded-lg ${darkMode ? 'bg-gray-800' : 'bg-white'} shadow-md hover:shadow-lg transition-all`}
+                                >
+                                    {darkMode ? '☀️' : '🌙'}
+                                </button>
+                            </div>
+                        </div>
+
+                        {!focusMode && (
+                            <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
+                                <div className={`${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-xl p-4 shadow-lg`}>
+                                    <div className="flex items-center gap-2 mb-2">
+                                        <span className="text-yellow-500">⚡</span>
+                                        <span className="text-sm opacity-70">Today's Focus</span>
+                                    </div>
+                                    <p className="text-2xl font-bold">{formatDuration(todayStats.focusTime)}</p>
+                                </div>
+                                
+                                <div className={`${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-xl p-4 shadow-lg`}>
+                                    <div className="flex items-center gap-2 mb-2">
+                                        <span className="text-green-500">✓</span>
+                                        <span className="text-sm opacity-70">Tasks Done</span>
+                                    </div>
+                                    <p className="text-2xl font-bold">{todayStats.tasksCompleted}</p>
+                                </div>
+                                
+                                <div className={`${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-xl p-4 shadow-lg`}>
+                                    <div className="flex items-center gap-2 mb-2">
+                                        <span className="text-purple-500">🏆</span>
+                                        <span className="text-sm opacity-70">Streak</span>
+                                    </div>
+                                    <p className="text-2xl font-bold">{streak} days</p>
+                                </div>
+                                
+                                <div className={`${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-xl p-4 shadow-lg`}>
+                                    <div className="flex items-center gap-2 mb-2">
+                                        <span className="text-blue-500">🎯</span>
+                                        <span className="text-sm opacity-70">Weekly Goal</span>
+                                    </div>
+                                    <p className="text-2xl font-bold">{Math.round(weeklyPercentage)}%</p>
+                                    <div className="w-full bg-gray-200 rounded-full h-2 mt-2">
+                                        <div 
+                                            className="bg-blue-500 h-2 rounded-full transition-all duration-300"
+                                            style={{ width: `${Math.min(weeklyPercentage, 100)}%` }}
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+
+                        <div className={`grid ${focusMode ? 'grid-cols-1' : 'grid-cols-1 lg:grid-cols-3'} gap-6`}>
+                            {!focusMode && (
+                                <div className={`${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-xl p-6 shadow-xl`}>
+                                    <div className="flex items-center gap-2 mb-4">
+                                        <span>🕐</span>
+                                        <h2 className="text-xl font-bold">Current Time</h2>
+                                    </div>
+                                    <div className="text-center">
+                                        <p className="text-4xl font-bold mb-2">
+                                            {currentTime.toLocaleTimeString()}
+                                        </p>
+                                        <p className="text-lg opacity-70">
+                                            {currentTime.toLocaleDateString('en-US', { 
+                                                weekday: 'long', 
+                                                year: 'numeric', 
+                                                month: 'long', 
+                                                day: 'numeric' 
+                                            })}
+                                        </p>
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className={`${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-xl p-6 shadow-xl ${focusMode ? 'max-w-2xl mx-auto' : ''}`}>
+                                <div className="flex items-center justify-between mb-4">
+                                    <h2 className="text-xl font-bold">
+                                        {isBreak ? '☕ Break Time' : timerMode === 'pomodoro' ? '🍅 Pomodoro Timer' : '⏱️ Focus Timer'}
+                                    </h2>
+                                    <button
+                                        onClick={toggleTimerMode}
+                                        className="text-sm px-3 py-1 rounded-lg bg-purple-100 text-purple-700 hover:bg-purple-200 transition-colors"
+                                    >
+                                        {timerMode === 'pomodoro' ? 'Switch to Custom' : 'Switch to Pomodoro'}
+                                    </button>
+                                </div>
+                                
+                                {timerMode === 'pomodoro' && (
+                                    <div className="mb-4">
+                                        <p className="text-sm opacity-70">Pomodoros completed: {pomodoroCount}/4</p>
+                                        <div className="flex gap-1 mt-2">
+                                            {[1,2,3,4].map(i => (
+                                                <div 
+                                                    key={i}
+                                                    className={`h-2 flex-1 rounded ${i <= pomodoroCount ? 'bg-red-500' : 'bg-gray-300'}`}
+                                                />
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                                
+                                <div className="text-center mb-6">
+                                    <p className={`text-6xl font-bold ${timeLeft < 60 ? 'text-red-500 animate-pulse' : ''}`}>
+                                        {formatTime(timeLeft)}
+                                    </p>
+                                </div>
+                                
+                                <input
+                                    type="text"
+                                    value={currentTask}
+                                    onChange={(e) => setCurrentTask(e.target.value)}
+                                    placeholder="What are you working on?"
+                                    className={`w-full p-3 rounded-lg mb-4 ${darkMode ? 'bg-gray-700' : 'bg-gray-100'} border-none focus:ring-2 focus:ring-purple-500`}
+                                />
+                                
+                                <div className="flex gap-2 justify-center">
+                                    {!isRunning || isPaused ? (
+                                        <button
+                                            onClick={startTimer}
+                                            className="flex items-center gap-2 px-6 py-3 bg-green-500 text-white rounded-lg hover:bg-green-600 transition-colors"
+                                        >
+                                            ▶️ {isPaused ? 'Resume' : 'Start'}
+                                        </button>
+                                    ) : (
+                                        <button
+                                            onClick={pauseTimer}
+                                            className="flex items-center gap-2 px-6 py-3 bg-yellow-500 text-white rounded-lg hover:bg-yellow-600 transition-colors"
+                                        >
+                                            ⏸️ Pause
+                                        </button>
+                                    )}
+                                    <button
+                                        onClick={resetTimer}
+                                        className="flex items-center gap-2 px-6 py-3 bg-gray-500 text-white rounded-lg hover:bg-gray-600 transition-colors"
+                                    >
+                                        🔄 Reset
+                                    </button>
+                                </div>
+
+                                {!focusMode && (
+                                    <button
+                                        onClick={() => setShowHistory(!showHistory)}
+                                        className="w-full mt-4 text-sm text-purple-600 hover:text-purple-700"
+                                    >
+                                        {showHistory ? 'Hide' : 'View'} Timer History
+                                    </button>
+                                )}
+                                
+                                {showHistory && !focusMode && (
+                                    <div className="mt-4 max-h-64 overflow-y-auto">
+                                        <h3 className="font-bold mb-2">Recent Sessions</h3>
+                                        {timerHistory.slice(0, 10).map((session, idx) => (
+                                            <div key={idx} className={`p-2 rounded mb-2 ${darkMode ? 'bg-gray-700' : 'bg-gray-100'}`}>
+                                                <p className="font-semibold text-sm">{session.task}</p>
+                                                <p className="text-xs opacity-70">
+                                                    {formatDuration(session.duration)} • {new Date(session.timestamp).toLocaleString()}
+                                                </p>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+
+                            {!focusMode && (
+                                <div className={`${darkMode ? 'bg-gray-800' : 'bg-white'} rounded-xl p-6 shadow-xl lg:col-span-1`}>
+                                    <h2 className="text-xl font-bold mb-4">📝 To-Do List</h2>
+                                    
+                                    {frogTask && (
+                                        <div className="mb-4 p-3 bg-gradient-to-r from-red-500 to-orange-500 text-white rounded-lg">
+                                            <p className="text-sm font-bold mb-1">🐸 Eat The Frog First!</p>
+                                            <p className="text-sm">{frogTask.text}</p>
+                                        </div>
+                                    )}
+                                    
+                                    <div className="flex gap-2 mb-4">
+                                        <input
+                                            type="text"
+                                            value={newTask}
+                                            onChange={(e) => setNewTask(e.target.value)}
+                                            onKeyPress={(e) => e.key === 'Enter' && addTask()}
+                                            placeholder="Add a new task..."
+                                            className={`flex-1 p-2 rounded-lg ${darkMode ? 'bg-gray-700' : 'bg-gray-100'} border-none focus:ring-2 focus:ring-purple-500`}
+                                        />
+                                    </div>
+                                    
+                                    <div className="flex gap-2 mb-4">
+                                        <select
+                                            value={newTaskPriority}
+                                            onChange={(e) => setNewTaskPriority(e.target.value)}
+                                            className={`flex-1 p-2 rounded-lg ${darkMode ? 'bg-gray-700' : 'bg-gray-100'} border-none`}
+                                        >
+                                            <option value="A">Priority A - Urgent</option>
+                                            <option value="B">Priority B - Important</option>
+                                            <option value="C">Priority C - Low</option>
+                                        </select>
+                                        <input
+                                            type="number"
+                                            value={newTaskEstimate}
+                                            onChange={(e) => setNewTaskEstimate(e.target.value)}
+                                            placeholder="Est. mins"
+                                            className={`w-24 p-2 rounded-lg ${darkMode ? 'bg-gray-700' : 'bg-gray-100'} border-none`}
+                                        />
+                                        <button
+                                            onClick={addTask}
+                                            className="px-4 py-2 bg-purple-500 text-white rounded-lg hover:bg-purple-600 transition-colors"
+                                        >
+                                            ➕
+                                        </button>
+                                    </div>
+                                    
+                                    <div className="flex gap-2 mb-4 text-sm">
+                                        <button
+                                            onClick={() => setFilterPriority('all')}
+                                            className={`px-3 py-1 rounded ${filterPriority === 'all' ? 'bg-purple-500 text-white' : 'bg-gray-200'}`}
+                                        >
+                                            All ({tasks.filter(t => !t.completed).length})
+                                        </button>
+                                        <button
+                                            onClick={() => setFilterPriority('A')}
+                                            className={`px-3 py-1 rounded ${filterPriority === 'A' ? 'bg-red-500 text-white' : 'bg-gray-200'}`}
+                                        >
+                                            A ({tasks.filter(t => !t.completed && t.priority === 'A').length})
+                                        </button>
+                                        <button
+                                            onClick={() => setFilterPriority('B')}
+                                            className={`px-3 py-1 rounded ${filterPriority === 'B' ? 'bg-yellow-500 text-white' : 'bg-gray-200'}`}
+                                        >
+                                            B ({tasks.filter(t => !t.completed && t.priority === 'B').length})
+                                        </button>
+                                        <button
+                                            onClick={() => setFilterPriority('C')}
+                                            className={`px-3 py-1 rounded ${filterPriority === 'C' ? 'bg-green-500 text-white' : 'bg-gray-200'}`}
+                                        >
+                                            C ({tasks.filter(t => !t.completed && t.priority === 'C').length})
+                                        </button>
+                                    </div>
+                                    
+                                    <div className="space-y-2 max-h-96 overflow-y-auto">
+                                        {activeTasks.map(task => (
+                                            <div
+                                                key={task.id}
+                                                className={`p-3 rounded-lg ${darkMode ? 'bg-gray-700' : 'bg-gray-50'} flex items-start gap-3`}
+                                            >
+                                                <input
+                                                    type="checkbox"
+                                                    checked={task.completed}
+                                                    onChange={() => toggleTask(task.id)}
+                                                    className="mt-1 w-5 h-5 rounded"
+                                                />
+                                                <div className="flex-1">
+                                                    <div className="flex items-center gap-2 mb-1">
+                                                        <span className={`${getPriorityColor(task.priority)} text-white text-xs px-2 py-1 rounded font-bold`}>
+                                                            {task.priority}
